@@ -20,6 +20,7 @@ type (
 
 type Options struct {
 	Out                 io.Writer
+	Err                 io.Writer
 	Sources             []source.Source
 	IncludeAnilistManga bool
 	Download            bool
