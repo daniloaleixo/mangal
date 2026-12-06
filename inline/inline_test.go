@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -15,23 +16,27 @@ import (
 	"github.com/spf13/viper"
 )
 
-// failingPagesSource serves one manga with three chapters; PagesOf fails for the second.
-type failingPagesSource struct{ stubSource }
+// failingPagesSource serves one manga with count chapters; PagesOf fails for the chapter at failAt.
+type failingPagesSource struct {
+	stubSource
+	count  int
+	failAt uint16
+}
 
 func (s failingPagesSource) Search(string) ([]*source.Manga, error) {
 	return []*source.Manga{{Name: "Test", Source: s}}, nil
 }
 
-func (failingPagesSource) ChaptersOf(m *source.Manga) ([]*source.Chapter, error) {
+func (s failingPagesSource) ChaptersOf(m *source.Manga) ([]*source.Chapter, error) {
 	var chapters []*source.Chapter
-	for i, name := range []string{"Chapter 1", "Chapter 2", "Chapter 3"} {
-		chapters = append(chapters, &source.Chapter{Name: name, Index: uint16(i), Manga: m})
+	for i := 0; i < s.count; i++ {
+		chapters = append(chapters, &source.Chapter{Name: fmt.Sprintf("Chapter %d", i+1), Index: uint16(i), Manga: m})
 	}
 	return chapters, nil
 }
 
-func (failingPagesSource) PagesOf(c *source.Chapter) ([]*source.Page, error) {
-	if c.Index == 1 {
+func (s failingPagesSource) PagesOf(c *source.Chapter) ([]*source.Page, error) {
+	if c.Index == s.failAt {
 		return nil, errors.New("boom")
 	}
 	c.Pages = []*source.Page{{Index: 0, Chapter: c}}
@@ -55,7 +60,7 @@ func TestRunReportsChapterErrors(t *testing.T) {
 		options := &Options{
 			Out:            out,
 			Err:            errOut,
-			Sources:        []source.Source{failingPagesSource{}},
+			Sources:        []source.Source{failingPagesSource{count: 3, failAt: 1}},
 			Download:       true,
 			MangaPicker:    mo.Some(picker),
 			ChaptersFilter: mo.Some(filter),
@@ -81,5 +86,41 @@ func TestRunReportsChapterErrors(t *testing.T) {
 		So(event.Position, ShouldEqual, 1)
 		So(event.Name, ShouldEqual, "Chapter 2")
 		So(event.Error, ShouldContainSubstring, "boom")
+	})
+}
+
+func TestRunReportsUnfilteredPositionUnderFilter(t *testing.T) {
+	Convey("chapter_error position is the unfiltered position when a filter selects a subset", t, func() {
+		filesystem.SetMemMapFs()
+		So(config.Setup(), ShouldBeNil)
+		viper.Set("downloader.path", "/dl")
+		viper.Set("downloader.stop_on_error", false)
+		viper.Set("metadata.fetch_anilist", false)
+
+		filter, err := ParseChaptersFilter("1,3")
+		So(err, ShouldBeNil)
+		picker, err := ParseMangaPicker("", "first")
+		So(err, ShouldBeNil)
+
+		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+		err = Run(&Options{
+			Out:            out,
+			Err:            errOut,
+			Sources:        []source.Source{failingPagesSource{count: 5, failAt: 3}},
+			Download:       true,
+			MangaPicker:    mo.Some(picker),
+			ChaptersFilter: mo.Some(filter),
+		})
+
+		So(err, ShouldNotBeNil)
+		So(err.Error(), ShouldEqual, "1 of 2 chapters failed")
+
+		var event struct {
+			Position int    `json:"position"`
+			Name     string `json:"name"`
+		}
+		So(json.Unmarshal(bytes.TrimSpace(errOut.Bytes()), &event), ShouldBeNil)
+		So(event.Position, ShouldEqual, 3)
+		So(event.Name, ShouldEqual, "Chapter 4")
 	})
 }
