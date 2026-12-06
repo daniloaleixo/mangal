@@ -29,6 +29,8 @@ type Chapter struct {
 	ID string `json:"id" jsonschema:"description=ID of the chapter in the source"`
 	// Volume which the chapter belongs to.
 	Volume string `json:"volume" jsonschema:"description=Volume which the chapter belongs to"`
+	// Number of the chapter parsed from its name, nil when it has none.
+	Number *float64 `json:"number" jsonschema:"description=Chapter number parsed from its name; null when it has none"`
 	// Manga that the chapter belongs to.
 	Manga *Manga `json:"-"`
 	// Pages of the chapter.

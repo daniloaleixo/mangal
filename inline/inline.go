@@ -1,17 +1,24 @@
 package inline
 
 import (
+	"encoding/json"
+	"fmt"
 	"github.com/metafates/mangal/downloader"
 	"github.com/metafates/mangal/key"
 	"github.com/metafates/mangal/log"
 	"github.com/metafates/mangal/source"
 	"github.com/spf13/viper"
+	"io"
 	"os"
 )
 
 func Run(options *Options) (err error) {
 	if options.Out == nil {
 		options.Out = os.Stdout
+	}
+
+	if options.Err == nil {
+		options.Err = os.Stderr
 	}
 
 	var mangas []*source.Manga
@@ -95,6 +102,12 @@ func Run(options *Options) (err error) {
 		return err
 	}
 
+	// positions in the unfiltered list, so errors can be matched to chapters
+	positions := make(map[*source.Chapter]int, len(chapters))
+	for i, chapter := range chapters {
+		positions[chapter] = i
+	}
+
 	if options.ChaptersFilter.IsPresent() {
 		chapters, err = options.ChaptersFilter.MustGet()(chapters)
 		if err != nil {
@@ -116,6 +129,8 @@ func Run(options *Options) (err error) {
 		return err
 	}
 
+	failed := 0
+
 	for _, chapter := range chapters {
 		if options.Download {
 			path, err := downloader.Download(chapter, func(string) {})
@@ -124,6 +139,8 @@ func Run(options *Options) (err error) {
 					return err
 				}
 
+				failed++
+				reportChapterError(options.Err, positions[chapter], chapter, err)
 				continue
 			}
 
@@ -139,5 +156,27 @@ func Run(options *Options) (err error) {
 		}
 	}
 
+	if failed > 0 {
+		return fmt.Errorf("%d of %d chapters failed", failed, len(chapters))
+	}
+
 	return nil
+}
+
+// reportChapterError writes one JSON line describing a failed chapter download.
+func reportChapterError(w io.Writer, position int, chapter *source.Chapter, err error) {
+	line, mErr := json.Marshal(struct {
+		Event    string `json:"event"`
+		Position int    `json:"position"`
+		Name     string `json:"name"`
+		Error    string `json:"error"`
+	}{"chapter_error", position, chapter.Name, err.Error()})
+	if mErr != nil {
+		log.Warn(mErr)
+		return
+	}
+
+	if _, wErr := w.Write(append(line, '\n')); wErr != nil {
+		log.Warn(wErr)
+	}
 }

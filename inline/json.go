@@ -66,6 +66,10 @@ func prepareManga(manga *source.Manga, options *Options) error {
 
 		manga.Chapters = chapters
 
+		for _, chapter := range chapters {
+			chapter.Number = source.ParseChapterNumber(chapter.Name)
+		}
+
 		if options.PopulatePages {
 			for _, chapter := range chapters {
 				_, err := chapter.Source().PagesOf(chapter)

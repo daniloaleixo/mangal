@@ -65,6 +65,7 @@ Chapter selectors:
   all - all chapters in the list
   [number] - select chapter by index (starting from 0)
   [from]-[to] - select chapters by range
+  [a],[b]-[c],... - select chapters by a list of indexes and ranges
   @[substring]@ - select chapters by name substring
 
 When using the json flag manga selector could be omitted. That way, it will select all mangas`,
